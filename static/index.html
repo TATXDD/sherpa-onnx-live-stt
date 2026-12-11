@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f6f7f4">
+    <title>实时语音转写 · Sherpa-ONNX</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="/static/styles.css">
+    <script type="module" src="/static/app.js"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="frame header-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <span>Sherpa-ONNX</span>
+        </div>
+        <span class="model-status" id="model-status" data-ready="false">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="model-label">检查模型</span>
+        </span>
+      </div>
+    </header>
+
+    <main class="frame">
+      <div class="intro">
+        <h1>实时语音转写</h1>
+        <p>支持普通话、英语和中英混说。音频在本机处理。</p>
+      </div>
+
+      <div class="workspace">
+        <section class="record-panel" aria-labelledby="record-heading">
+          <div class="record-heading">
+            <h2 id="record-heading">麦克风</h2>
+            <span id="record-status" class="record-status" data-phase="checking">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span id="record-label" role="status">正在检查</span>
+            </span>
+          </div>
+          <div class="record-display">
+            <output id="duration" aria-label="录音时长" aria-live="off">00:00</output>
+            <div class="levels" id="levels" aria-hidden="true">
+              <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+              <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+            </div>
+          </div>
+          <div class="record-actions">
+            <button type="button" class="record-button" id="record-button" disabled>
+              <span class="record-icon" aria-hidden="true"></span>
+              <span id="button-label">开始录音</span>
+            </button>
+            <p id="hint">正在连接本机识别服务。</p>
+            <button type="button" id="retry-button" class="retry-button" hidden>重新检查模型</button>
+          </div>
+        </section>
+
+        <section class="transcript-panel" aria-labelledby="transcript-heading">
+          <div class="transcript-header">
+            <h2 id="transcript-heading">转写文本</h2>
+            <div class="transcript-actions">
+              <button type="button" id="copy-button" disabled>复制</button>
+              <button type="button" id="export-button" disabled>导出 TXT</button>
+            </div>
+          </div>
+          <div class="transcript-body" id="transcript" tabindex="0" aria-label="转写内容">
+            <div class="empty" id="empty">
+              <span class="text-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+              <p>暂无转写内容</p>
+            </div>
+            <div id="segments" aria-live="polite" aria-relevant="additions"></div>
+            <div id="draft" class="draft" hidden>
+              <span>识别中</span>
+              <p id="partial"></p>
+            </div>
+          </div>
+          <div class="transcript-footer">
+            <p id="feedback" role="status"></p>
+            <button type="button" id="clear-button" disabled>清空</button>
+          </div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>
