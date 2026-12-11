@@ -3,7 +3,7 @@ const elements = Object.fromEntries(
     "model-status", "model-label", "record-status", "record-label", "record-button",
     "button-label", "duration", "levels", "hint", "retry-button", "transcript",
     "empty", "segments", "draft", "partial", "feedback", "copy-button",
-    "export-button", "clear-button",
+    "export-button", "clear-button", "refine-checkbox", "refine-toggle", "refine-label",
   ].map((id) => [id, document.getElementById(id)]),
 );
 
@@ -19,6 +19,7 @@ const bars = Array.from(elements.levels.children);
 const segments = [];
 let phase = "checking";
 let session = null;
+let refineReady = false;
 
 function renderPhase(next, message) {
   phase = next;
@@ -41,7 +42,14 @@ async function checkModel() {
   try {
     const response = await fetch("/api/status", { cache: "no-store" });
     if (!response.ok) throw new Error();
-    const { ready, message } = await response.json();
+    const { ready, message, refine_ready } = await response.json();
+    if (!refineReady) elements["refine-checkbox"].checked = Boolean(refine_ready);
+    refineReady = Boolean(refine_ready);
+    elements["refine-label"].textContent = refineReady ? "自动精修" : "精修未安装";
+    elements["refine-toggle"].title = refineReady
+      ? "停顿后在本机重新识别该段音频"
+      : "运行 python download_model.py --refine，再重启服务";
+    if (!refineReady) elements["refine-checkbox"].checked = false;
     elements["model-status"].dataset.ready = String(ready);
     elements["model-label"].textContent = ready ? "模型就绪" : "模型不可用";
     if (ready) {
@@ -50,6 +58,8 @@ async function checkModel() {
       renderPhase("unavailable", message);
     }
   } catch {
+    refineReady = false;
+    elements["refine-checkbox"].checked = false;
     elements["model-label"].textContent = "服务未连接";
     renderPhase("unavailable", "无法连接本机服务，请确认 Python 服务正在运行。");
   }
@@ -60,22 +70,25 @@ function updateTranscriptActions() {
   elements["copy-button"].disabled = !hasText;
   elements["export-button"].disabled = !hasText;
   elements["clear-button"].disabled = !hasText || session !== null;
+  elements["refine-checkbox"].disabled = !refineReady || phase !== "idle";
 }
 
 function updateTranscript(partial, final = "") {
   const transcript = elements.transcript;
   const follow = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 36;
+  let paragraph;
   if (final) {
-    segments.push(final);
-    const paragraph = document.createElement("p");
+    paragraph = document.createElement("p");
     paragraph.textContent = final;
     elements.segments.append(paragraph);
+    segments.push(paragraph);
   }
   elements.partial.textContent = partial;
   elements.draft.hidden = !partial;
   elements.empty.hidden = Boolean(partial) || segments.length > 0;
   updateTranscriptActions();
   if (follow) transcript.scrollTop = transcript.scrollHeight;
+  return paragraph;
 }
 
 function drawLevel(level = 0) {
@@ -114,6 +127,10 @@ function closeSession(current, message) {
   clearTimeout(current.deadline);
   clearInterval(current.timer);
   releaseAudio(current);
+  for (const paragraph of current.refinements.values()) {
+    delete paragraph.dataset.refining;
+  }
+  current.refinements.clear();
   const socket = current.socket;
   if (socket && socket.readyState < WebSocket.CLOSING) socket.close();
   if (message) {
@@ -148,22 +165,38 @@ function connect(current) {
   current.deadline = setTimeout(() => closeSession(current, "连接超时，请确认本机服务正在运行。"), 10_000);
   current.socket.onopen = () => {
     if (session !== current) return;
-    current.socket.send(JSON.stringify({ type: "start", sample_rate: current.context.sampleRate }));
+    current.socket.send(JSON.stringify({
+      type: "start",
+      sample_rate: current.context.sampleRate,
+      refine: current.refine,
+    }));
   };
   current.socket.onmessage = ({ data }) => {
     if (session !== current) return;
     const message = JSON.parse(data);
     if (message.type === "ready") {
+      current.refine = Boolean(message.refine);
       clearTimeout(current.deadline);
       current.source.connect(current.node).connect(current.context.destination);
       current.startedAt = performance.now();
       updateDuration(current);
       current.timer = setInterval(() => updateDuration(current), 250);
-      renderPhase("recording", "正在转写。短暂停顿后会确认当前一段。");
+      renderPhase("recording", current.refine ? "正在转写，停顿后自动精修。" : "正在转写，停顿后确认当前一段。");
     } else if (message.type === "partial") {
       updateTranscript(message.text);
     } else if (message.type === "final") {
-      updateTranscript("", message.text);
+      const paragraph = updateTranscript("", message.text);
+      if (paragraph && message.id !== undefined) {
+        paragraph.dataset.refining = "";
+        current.refinements.set(message.id, paragraph);
+      }
+    } else if (message.type === "refined") {
+      const paragraph = current.refinements.get(message.id);
+      if (paragraph) {
+        if (paragraph.textContent !== message.text) paragraph.textContent = message.text;
+        delete paragraph.dataset.refining;
+        current.refinements.delete(message.id);
+      }
     } else if (message.type === "done") {
       closeSession(current);
     } else if (message.type === "error") {
@@ -189,7 +222,7 @@ async function start() {
     renderPhase("idle", "请使用支持麦克风的浏览器，并从 localhost 或 127.0.0.1 打开此页。");
     return;
   }
-  const current = {};
+  const current = { refine: elements["refine-checkbox"].checked, refinements: new Map() };
   session = current;
   elements.duration.textContent = "00:00";
   elements.feedback.textContent = "";
@@ -233,6 +266,10 @@ function stop() {
   }, 10_000);
 }
 
+function transcriptText() {
+  return segments.map((paragraph) => paragraph.textContent).join("\n");
+}
+
 elements["record-button"].addEventListener("click", () => {
   if (phase === "idle") void start();
   if (phase === "recording") stop();
@@ -240,14 +277,14 @@ elements["record-button"].addEventListener("click", () => {
 elements["retry-button"].addEventListener("click", checkModel);
 elements["copy-button"].addEventListener("click", async () => {
   try {
-    await navigator.clipboard.writeText(segments.join("\n"));
+    await navigator.clipboard.writeText(transcriptText());
     elements.feedback.textContent = "已复制转写文本";
   } catch {
     elements.feedback.textContent = "无法访问剪贴板，可选择文本手动复制。";
   }
 });
 elements["export-button"].addEventListener("click", () => {
-  const file = new Blob([segments.join("\n") + "\n"], { type: "text/plain;charset=utf-8" });
+  const file = new Blob([transcriptText() + "\n"], { type: "text/plain;charset=utf-8" });
   const url = URL.createObjectURL(file);
   const link = document.createElement("a");
   link.href = url;

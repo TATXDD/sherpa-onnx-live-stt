@@ -68,7 +68,7 @@
               <span class="text-mark" aria-hidden="true"><i></i><i></i><i></i></span>
               <p>暂无转写内容</p>
             </div>
-            <div id="segments" aria-live="polite" aria-relevant="additions"></div>
+            <div id="segments" aria-live="polite" aria-relevant="additions text"></div>
             <div id="draft" class="draft" hidden>
               <span>识别中</span>
               <p id="partial"></p>
@@ -76,7 +76,13 @@
           </div>
           <div class="transcript-footer">
             <p id="feedback" role="status"></p>
-            <button type="button" id="clear-button" disabled>清空</button>
+            <div class="transcript-actions">
+              <label class="refine-toggle" id="refine-toggle">
+                <input type="checkbox" id="refine-checkbox" checked disabled>
+                <span id="refine-label">自动精修</span>
+              </label>
+              <button type="button" id="clear-button" disabled>清空</button>
+            </div>
           </div>
         </section>
       </div>

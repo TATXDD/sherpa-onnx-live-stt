@@ -145,6 +145,10 @@ h2 { font-size: 17px; font-weight: 720; }
 .transcript-actions button:not(:disabled):hover, #clear-button:not(:disabled):hover { background: #eef3ea; }
 .transcript-actions button:disabled, #clear-button:disabled { color: #667266; border-color: #e5e9e4; background: #f8faf7; }
 .transcript-footer { min-height: 49px; border-top: 1px solid var(--border); }
+.refine-toggle { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; white-space: nowrap; }
+.refine-toggle input { margin: 0; accent-color: #426f32; }
+.refine-toggle input:disabled + span { color: var(--secondary); }
+#segments p[data-refining] { color: var(--secondary); }
 #feedback { color: var(--secondary); font-size: 12px; }
 .transcript-body { position: relative; height: 327px; overflow: auto; padding: 12px 23px; }
 .transcript-body:focus-visible { outline-offset: -3px; }
