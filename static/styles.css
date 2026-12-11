@@ -89,6 +89,35 @@ h2 { font-size: 17px; font-weight: 720; }
   background: var(--green);
   box-shadow: 0 0 8px #c6f47b75;
 }
+.audio-sources {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  min-width: 0;
+  margin: 18px 0 0;
+  padding: 4px;
+  border: 1px solid #45554a;
+  border-radius: 10px;
+}
+.audio-sources label { position: relative; }
+.audio-sources input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+.audio-sources span {
+  display: block;
+  border-radius: 6px;
+  padding: 8px 4px;
+  color: #d3dece;
+  text-align: center;
+  font-size: 13px;
+  cursor: pointer;
+}
+.audio-sources input:checked + span { color: #f6faee; background: #394d3e; }
+.audio-sources input:focus-visible + span { outline: 2px solid var(--green); }
+.audio-sources input:disabled + span { cursor: default; }
 .record-display { flex: 1; min-height: 170px; display: grid; place-content: center; text-align: center; }
 #duration {
   font-family: "IBM Plex Mono", "Cascadia Mono", ui-monospace, monospace;

@@ -1,7 +1,7 @@
 const elements = Object.fromEntries(
   [
     "model-status", "model-label", "record-status", "record-label", "record-button",
-    "button-label", "duration", "levels", "hint", "retry-button", "transcript",
+    "button-label", "audio-sources", "duration", "levels", "hint", "retry-button", "transcript",
     "empty", "segments", "draft", "partial", "feedback", "copy-button",
     "export-button", "clear-button", "refine-checkbox", "refine-toggle", "refine-label",
   ].map((id) => [id, document.getElementById(id)]),
@@ -21,14 +21,28 @@ let phase = "checking";
 let session = null;
 let refineReady = false;
 
+function usesSystemAudio() {
+  return elements["audio-sources"].querySelector("input:checked").value === "system";
+}
+
+function sourceHint() {
+  return usesSystemAudio()
+    ? "选择要听记的标签页或屏幕，并勾选共享音频。"
+    : "点击开始，允许浏览器访问麦克风。";
+}
+
 function renderPhase(next, message) {
   phase = next;
   const recording = phase === "recording";
+  const systemAudio = usesSystemAudio();
+  const activity = systemAudio ? "听记" : "录音";
   elements["record-status"].dataset.phase = phase;
-  elements["record-label"].textContent = labels[phase];
+  elements["record-label"].textContent = systemAudio && phase === "idle" ? "待听记"
+    : systemAudio && recording ? "听记中" : labels[phase];
+  elements["audio-sources"].disabled = phase !== "idle";
   elements["record-button"].disabled = phase !== "idle" && !recording;
   elements["record-button"].dataset.active = String(recording);
-  elements["button-label"].textContent = recording ? "停止录音" : "开始录音";
+  elements["button-label"].textContent = (recording ? "停止" : "开始") + activity;
   elements["retry-button"].hidden = phase !== "unavailable";
   elements.hint.textContent = message;
   elements.levels.classList.toggle("is-active", recording);
@@ -53,7 +67,7 @@ async function checkModel() {
     elements["model-status"].dataset.ready = String(ready);
     elements["model-label"].textContent = ready ? "模型就绪" : "模型不可用";
     if (ready) {
-      renderPhase("idle", "点击开始，允许浏览器访问麦克风。");
+      renderPhase("idle", sourceHint());
     } else {
       renderPhase("unavailable", message);
     }
@@ -140,7 +154,7 @@ function closeSession(current, message) {
     updateTranscript("");
   }
   drawLevel();
-  renderPhase("idle", message || "录音已结束，可以开始下一段。");
+  renderPhase("idle", message || current.completionMessage || "转写已结束，可以开始下一段。");
 }
 
 function handleAudio(current, data) {
@@ -210,7 +224,13 @@ function connect(current) {
   };
 }
 
-function microphoneError(error) {
+function captureError(error, systemAudio) {
+  if (systemAudio) {
+    if (error.name === "NotAllowedError" || error.name === "AbortError") {
+      return "音频共享未开启。请重新点击开始听记，并勾选共享音频。";
+    }
+    return "无法读取电脑音频。请在桌面版 Chrome 或 Edge 重新选择共享来源。";
+  }
   if (error.name === "NotAllowedError") return "麦克风权限未开启。请在浏览器地址栏里允许访问。";
   if (error.name === "NotFoundError") return "未检测到麦克风。请连接设备后重试。";
   if (error.name === "NotReadableError") return "无法读取麦克风。请检查设备是否被其他应用占用。";
@@ -218,29 +238,51 @@ function microphoneError(error) {
 }
 
 async function start() {
-  if (!navigator.mediaDevices?.getUserMedia || !globalThis.AudioWorkletNode) {
-    renderPhase("idle", "请使用支持麦克风的浏览器，并从 localhost 或 127.0.0.1 打开此页。");
+  const systemAudio = usesSystemAudio();
+  const mediaDevices = navigator.mediaDevices;
+  const canCapture = systemAudio ? mediaDevices?.getDisplayMedia : mediaDevices?.getUserMedia;
+  if (!canCapture || !globalThis.AudioWorkletNode) {
+    renderPhase("idle", "请用桌面版 Chrome 或 Edge 打开 localhost 或 127.0.0.1 后重试。");
     return;
   }
   const current = { refine: elements["refine-checkbox"].checked, refinements: new Map() };
   session = current;
   elements.duration.textContent = "00:00";
   elements.feedback.textContent = "";
-  renderPhase("starting", "正在获取麦克风权限。");
+  renderPhase("starting", systemAudio ? "请在浏览器弹窗中勾选共享音频。" : "正在获取麦克风权限。");
   try {
     current.context = new AudioContext();
-    await current.context.resume();
-    current.media = await navigator.mediaDevices.getUserMedia({
-      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-    });
-    await current.context.audioWorklet.addModule("/static/capture.js");
+    // 浏览器要求在点击事件的用户激活期间打开共享选择器。
+    current.media = await (systemAudio
+      ? mediaDevices.getDisplayMedia({ video: true, audio: true, systemAudio: "include" })
+      : mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+      }));
     const track = current.media.getAudioTracks()[0];
-    if (track.readyState === "ended") throw new DOMException("Microphone ended", "NotReadableError");
-    track.addEventListener("ended", () => {
-      const note = elements.partial.textContent ? " 已保留最近的临时结果。" : "";
-      closeSession(current, "麦克风已断开。请重新连接设备。" + note);
-    });
-    current.source = current.context.createMediaStreamSource(current.media);
+    if (!track) {
+      closeSession(current, systemAudio
+        ? "当前共享没有音轨。请重试并勾选共享音频，或选择正在播放声音的浏览器标签页。"
+        : "未获取到麦克风音轨。请检查输入设备后重试。");
+      return;
+    }
+    const tracks = current.media.getTracks();
+    const ended = () => {
+      if (session !== current) return;
+      const message = systemAudio ? "音频共享已结束。" : "麦克风已断开。";
+      if (phase === "recording") stop(message);
+      else if (phase === "starting") closeSession(current, message);
+    };
+    for (const mediaTrack of tracks) mediaTrack.addEventListener("ended", ended);
+    if (tracks.some((mediaTrack) => mediaTrack.readyState === "ended")) {
+      ended();
+      return;
+    }
+    await current.context.resume();
+    if (session !== current) return;
+    await current.context.audioWorklet.addModule("/static/capture.js");
+    if (session !== current) return;
+    // 共享流包含浏览器要求的视频轨道，转写只把音频轨道接入工作节点。
+    current.source = current.context.createMediaStreamSource(new MediaStream([track]));
     current.node = new AudioWorkletNode(current.context, "pcm-capture", {
       channelCount: 1,
       channelCountMode: "explicit",
@@ -249,12 +291,13 @@ async function start() {
     current.node.onprocessorerror = () => closeSession(current, "音频采集意外中断。请重新开始录音。");
     connect(current);
   } catch (error) {
-    closeSession(current, microphoneError(error));
+    closeSession(current, captureError(error, systemAudio));
   }
 }
 
-function stop() {
+function stop(completionMessage) {
   const current = session;
+  current.completionMessage = completionMessage;
   renderPhase("stopping", "正在确认最后一段文字。");
   updateDuration(current);
   clearInterval(current.timer);
@@ -274,6 +317,7 @@ elements["record-button"].addEventListener("click", () => {
   if (phase === "idle") void start();
   if (phase === "recording") stop();
 });
+elements["audio-sources"].addEventListener("change", () => renderPhase("idle", sourceHint()));
 elements["retry-button"].addEventListener("click", checkModel);
 elements["copy-button"].addEventListener("click", async () => {
   try {

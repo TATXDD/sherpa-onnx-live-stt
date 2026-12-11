@@ -32,12 +32,22 @@
       <div class="workspace">
         <section class="record-panel" aria-labelledby="record-heading">
           <div class="record-heading">
-            <h2 id="record-heading">麦克风</h2>
+            <h2 id="record-heading">音频听记</h2>
             <span id="record-status" class="record-status" data-phase="checking">
               <span class="status-dot" aria-hidden="true"></span>
               <span id="record-label" role="status">正在检查</span>
             </span>
           </div>
+          <fieldset class="audio-sources" id="audio-sources" aria-label="音频来源" disabled>
+            <label>
+              <input type="radio" name="audio-source" value="microphone" checked>
+              <span>麦克风</span>
+            </label>
+            <label>
+              <input type="radio" name="audio-source" value="system">
+              <span>电脑音频</span>
+            </label>
+          </fieldset>
           <div class="record-display">
             <output id="duration" aria-label="录音时长" aria-live="off">00:00</output>
             <div class="levels" id="levels" aria-hidden="true">
